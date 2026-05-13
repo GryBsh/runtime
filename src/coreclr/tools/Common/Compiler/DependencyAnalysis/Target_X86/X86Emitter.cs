@@ -98,6 +98,69 @@ namespace ILCompiler.DependencyAnalysis.X86
             Builder.EmitReloc(node, RelocType.IMAGE_REL_BASED_HIGHLOW, delta);
         }
 
+        // mov reg, imm32     — `B8+rd id`
+        public void EmitMOV(Register regDst, int imm32)
+        {
+            Builder.EmitByte((byte)(0xB8 + ((int)regDst & 0x07)));
+            Builder.EmitInt(imm32);
+        }
+
+        // mov reg, [memory]  — `8B /r`. ModRM's reg field becomes the dst.
+        public void EmitMOV(Register regDst, ref AddrMode memory)
+        {
+            EmitIndirInstruction(0x8B, (byte)regDst, ref memory);
+        }
+
+        // lea reg, [memory]  — `8D /r`
+        public void EmitLEA(Register regDst, ref AddrMode addrMode)
+        {
+            EmitIndirInstruction(0x8D, (byte)regDst, ref addrMode);
+        }
+
+        // lea reg, [absolute symbol + delta]  — `8D /<reg>5 disp32`
+        // Mirrors EmitMOV(reg, ISymbolNode) but emits LEA (which is what
+        // codegen wants for "address of static blob" sites in the x86 PE
+        // model; HIGHLOW is the standard absolute-32-bit reloc on PE.)
+        public void EmitLEA(Register regDst, ISymbolNode symbol, int delta = 0)
+        {
+            Builder.EmitByte(0x8D);
+            Builder.EmitByte((byte)(0x05 | (((int)regDst) & 0x07) << 3));
+            Builder.EmitReloc(symbol, RelocType.IMAGE_REL_BASED_HIGHLOW, delta);
+        }
+
+        // jmp [memory]  — `FF /4`
+        public void EmitJmpToAddrMode(ref AddrMode addrMode)
+        {
+            EmitIndirInstruction(0xFF, 0x4, ref addrMode);
+        }
+
+        // je rel32  — `0F 84 cd`
+        public void EmitJE(ISymbolNode symbol)
+        {
+            if (symbol.RepresentsIndirectionCell)
+                throw new NotImplementedException();
+            Builder.EmitByte(0x0F);
+            Builder.EmitByte(0x84);
+            Builder.EmitReloc(symbol, RelocType.IMAGE_REL_BASED_REL32);
+        }
+
+        // jne rel32 — `0F 85 cd`
+        public void EmitJNE(ISymbolNode symbol)
+        {
+            if (symbol.RepresentsIndirectionCell)
+                throw new NotImplementedException();
+            Builder.EmitByte(0x0F);
+            Builder.EmitByte(0x85);
+            Builder.EmitReloc(symbol, RelocType.IMAGE_REL_BASED_REL32);
+        }
+
+        // test reg, reg  — sets ZF=1 iff reg==0. Encoded as `85 /r`.
+        public void EmitCompareToZero(Register reg)
+        {
+            Builder.EmitByte(0x85);
+            Builder.EmitByte((byte)(0xC0 | (((int)reg & 0x07) << 3) | ((int)reg & 0x07)));
+        }
+
         public void EmitINT3()
         {
             Builder.EmitByte(0xCC);
