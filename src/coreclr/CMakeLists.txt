@@ -64,7 +64,11 @@ include(components.cmake)
 #---------------------------
 # Build the single file host
 #---------------------------
-if(NOT CLR_CROSS_COMPONENTS_BUILD)
+# dnx86 patch: skip the single-file-host build. We are only building
+# libclrjit out of this tree and corehost pulls in System.IO.Compression
+# / System.Net.Security / System.Security.Cryptography native deps that
+# need libssl/zlib system packages we don't have a sudo budget for.
+if(0)
   set(CLR_SINGLE_FILE_HOST_ONLY 1)
   add_subdirectory(${CLR_SRC_NATIVE_DIR}/corehost/apphost/static Corehost.Static)
   add_dependencies(runtime singlefilehost)
@@ -80,10 +84,11 @@ endif()
 #-------------------------------
 # Include libraries native shims
 #-------------------------------
-if(NOT CLR_CROSS_COMPONENTS_BUILD)
+# dnx86 patch: skip the libs-native subtree (see above).
+if(0)
     set(STATIC_LIBS_ONLY 1)
     add_subdirectory(${CLR_SRC_NATIVE_DIR}/libs libs-native)
-endif(NOT CLR_CROSS_COMPONENTS_BUILD)
+endif()
 
 #-----------------------------------------
 # Add Projects

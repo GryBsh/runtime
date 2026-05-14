@@ -2424,7 +2424,11 @@ typedef DPTR(IMAGE_TLS_DIRECTORY)   PTR_IMAGE_TLS_DIRECTORY;
 #include <xclrdata.h>
 #endif
 
-#if defined(TARGET_X86) && defined(TARGET_UNIX)
+// dnx86 patch: we force FEATURE_EH_FUNCLETS on for TARGET_X86+TARGET_WINDOWS
+// in clrdefinitions.cmake; clrnt.h then references PTR_UNWIND_INFO from
+// inside `#ifdef FEATURE_EH_FUNCLETS` without an arch check. Add the
+// target_x86+win typedef alongside the existing target_x86+unix one.
+#if defined(TARGET_X86)
 typedef DPTR(struct _UNWIND_INFO)      PTR_UNWIND_INFO;
 #endif
 

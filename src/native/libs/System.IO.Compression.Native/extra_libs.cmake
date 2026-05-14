@@ -9,7 +9,13 @@ macro(append_extra_compression_libs NativeLibsExtra)
   elseif (CLR_CMAKE_TARGET_SUNOS OR HOST_SOLARIS)
       set(ZLIB_LIBRARIES z m)
   else ()
-      find_package(ZLIB REQUIRED)
+      # dnx86 patch: ZLIB is REQUIRED upstream for System.IO.Compression.Native,
+      # but we are only building libclrjit (we never link System.IO.Compression).
+      # Make ZLIB optional so the JIT can build on hosts without libz-dev.
+      find_package(ZLIB)
+      if (NOT ZLIB_FOUND)
+          set(ZLIB_LIBRARIES "")
+      endif()
       set(ZLIB_LIBRARIES ${ZLIB_LIBRARIES} m)
   endif ()
   list(APPEND ${NativeLibsExtra} ${ZLIB_LIBRARIES})
