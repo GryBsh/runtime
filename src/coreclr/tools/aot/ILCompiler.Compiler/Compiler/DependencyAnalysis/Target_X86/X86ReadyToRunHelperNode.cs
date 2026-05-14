@@ -121,16 +121,58 @@ namespace ILCompiler.DependencyAnalysis
 
                 case ReadyToRunHelperId.DelegateCtor:
                     {
-                        // X86 fastcall only has Arg0 (ECX) and Arg1 (EDX) in registers; args 2+
-                        // go on the stack. The X64 port uses Arg2/Arg3 in registers freely; we'd
-                        // need to push the function pointer and (optional) thunk on the stack
-                        // before tail-JMPing to the constructor.
+                        // Caller (newobj lowering) invoked us as if we were the
+                        // delegate's ctor, so we enter with the managed-fastcall
+                        // convention for `Func<...>..ctor(target, fnptr)`:
+                        //   ECX     = `this` (newly-allocated delegate)
+                        //   EDX     = target / firstParameter
+                        //   [esp+4] = caller's fnptr (the IL-supplied `&Method`,
+                        //             which we discard — ILC has a properly
+                        //             resolved target we use instead)
                         //
-                        // dos.net's DosCoreLib doesn't ship working delegate construction yet
-                        // (bflat 8.0.2 had the same limitation for unrelated reasons — see
-                        // M2-FINDINGS.md). Leaving as int3 for now; revisit when delegates
-                        // actually land in the smoketest.
-                        encoder.EmitINT3();
+                        // Tail-call into the real Initialize* method:
+                        //
+                        //   push <resolved fnptr>            ; arg 2 (leftmost stack)
+                        //   [push <thunk>]                   ; arg 3 if applicable
+                        //   call <Initialize*>               ; managed fastcall:
+                        //                                    ;   ret 4 (no thunk) or ret 8 (thunk)
+                        //   ret 4                            ; clean caller's pushed fnptr
+                        //
+                        // Stack-frame math: caller pushed 1 fnptr arg before
+                        // `call helper`; helper's `ret 4` and the Initialize*'s
+                        // own `ret 4|8` net out to esp += 8|12, which lands at
+                        // the caller's pre-push position regardless of variant.
+                        //
+                        // Push order matches NativeAOT's managed-fastcall on
+                        // x86: leftmost stack arg first (so it ends up at the
+                        // HIGHER address — `[ebp+12]` for arg2 with thunk —
+                        // verified empirically in EH.asm's RhpThrowEx prologue).
+                        DelegateCreationInfo dci = (DelegateCreationInfo)Target;
+                        if (dci.TargetNeedsVTableLookup)
+                            throw new NotImplementedException("x86 delegate ctor with vtable lookup");
+
+                        // push imm32 (target fnptr).
+                        encoder.Builder.EmitByte(0x68);
+                        encoder.Builder.EmitReloc(dci.GetTargetNode(factory), RelocType.IMAGE_REL_BASED_HIGHLOW);
+
+                        if (dci.Thunk != null)
+                        {
+                            Debug.Assert(dci.Constructor.Method.Signature.Length == 3);
+                            encoder.Builder.EmitByte(0x68);
+                            encoder.Builder.EmitReloc(dci.Thunk, RelocType.IMAGE_REL_BASED_HIGHLOW);
+                        }
+                        else
+                        {
+                            Debug.Assert(dci.Constructor.Method.Signature.Length == 2);
+                        }
+
+                        // call rel32 (Initialize*).
+                        encoder.Builder.EmitByte(0xE8);
+                        encoder.Builder.EmitReloc(dci.Constructor, RelocType.IMAGE_REL_BASED_REL32);
+
+                        // ret 4 (pop caller's fnptr arg).
+                        encoder.Builder.EmitByte(0xC2);
+                        encoder.Builder.EmitShort(4);
                     }
                     break;
 
