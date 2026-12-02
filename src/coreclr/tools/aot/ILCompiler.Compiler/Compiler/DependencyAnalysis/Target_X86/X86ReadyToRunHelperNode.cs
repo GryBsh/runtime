@@ -121,27 +121,23 @@ namespace ILCompiler.DependencyAnalysis
 
                 case ReadyToRunHelperId.DelegateCtor:
                     {
-                        // Caller (newobj lowering) invoked us as if we were the
-                        // delegate's ctor, so we enter with the managed-fastcall
-                        // convention for `Func<...>..ctor(target, fnptr)`:
+                        // ReadyToRun newobj lowering replaces the delegate ctor
+                        // with a helper call taking only this and target:
                         //   ECX     = `this` (newly-allocated delegate)
                         //   EDX     = target / firstParameter
-                        //   [esp+4] = caller's fnptr (the IL-supplied `&Method`,
-                        //             which we discard — ILC has a properly
-                        //             resolved target we use instead)
+                        // The method pointer is encoded in this helper's target;
+                        // the caller does not push it (see fgOptimizeDelegateConstructor).
                         //
-                        // Tail-call into the real Initialize* method:
+                        // Call the real Initialize* method:
                         //
                         //   push <resolved fnptr>            ; arg 2 (leftmost stack)
                         //   [push <thunk>]                   ; arg 3 if applicable
                         //   call <Initialize*>               ; managed fastcall:
                         //                                    ;   ret 4 (no thunk) or ret 8 (thunk)
-                        //   ret 4                            ; clean caller's pushed fnptr
-                        //
-                        // Stack-frame math: caller pushed 1 fnptr arg before
-                        // `call helper`; helper's `ret 4` and the Initialize*'s
-                        // own `ret 4|8` net out to esp += 8|12, which lands at
-                        // the caller's pre-push position regardless of variant.
+                        //   ret                              ; no caller stack arguments
+                        // Initialize* pops the arguments supplied here. An extra
+                        // ret 4 would advance into the caller's locals on every
+                        // delegate construction and corrupt subsequent calls.
                         //
                         // Push order matches NativeAOT's managed-fastcall on
                         // x86: leftmost stack arg first (so it ends up at the
@@ -170,9 +166,7 @@ namespace ILCompiler.DependencyAnalysis
                         encoder.Builder.EmitByte(0xE8);
                         encoder.Builder.EmitReloc(dci.Constructor, RelocType.IMAGE_REL_BASED_REL32);
 
-                        // ret 4 (pop caller's fnptr arg).
-                        encoder.Builder.EmitByte(0xC2);
-                        encoder.Builder.EmitShort(4);
+                        encoder.EmitRET();
                     }
                     break;
 
